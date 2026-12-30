@@ -1,16 +1,17 @@
 /*****************************************************************************
-* Copyright (c) [2024] ams-OSRAM AG                                          *
+* Copyright (c) [2027] ams-OSRAM AG                                          *
 * All rights are reserved.                                                   *
 *                                                                            *
 * FOR FULL LICENSE TEXT SEE LICENSE.TXT                                      *
 ******************************************************************************/
  
 //
-// tmf8806 arduino uno driver example console application
+// tmf8806 raspberry pico driver example console application
 //
 
 // ---------------------------------------------- includes ----------------------------------------
 
+#include <pico/stdlib.h>		//stdio_init_all()
 #include "tmf8806_shim.h"
 #include "tmf8806.h"
 #include "tmf8806_regs.h"
@@ -18,6 +19,7 @@
 #include "tmf8806_image.h"
 
 // ---------------------------------------------- defines -----------------------------------------
+#define F
 
 // tmf states
 #define TMF8806_STATE_DISABLED      0
@@ -189,7 +191,7 @@ void printRegisters ( uint8_t regAddr, uint16_t len, char seperator )
 // Function prints a help screen
 void printHelp ( )
 {
-  PRINT_CONST_STR( F( "TMF8806 Arduino Driver Version " ) );
+  PRINT_CONST_STR( F( "TMF8806 RPi Pico Driver Version " ) );
   PRINT_INT( tmf8806.info.version[0] );
   PRINT_CHAR( '.' );
   PRINT_INT( tmf8806.info.version[1] );
@@ -790,15 +792,17 @@ int8_t serialInput ( )
 }
 
 
-void interruptHandler ( void )
-{
-  irqTriggered = 1;
+#ifdef TMF8806_INT_GP
+void interruptHandler(uint gpio, __unused uint32_t event_mask) {
+	if (gpio == TMF8806_INT_GP)
+		irqTriggered = 1;
 }
+#endif
 
 // -------------------------------------------------------------------------------------------------------------
 
 
-// Arduino setup function is only called once at startup. Do all the HW initialisation stuff here.
+// Pico setup function is only called once at startup. Do all the HW initialisation stuff here.
 void setupFn ( uint8_t logLevelIdx, uint32_t baudrate, uint32_t i2cClockSpeedInHz )
 {
   if ( logLevelIdx >= sizeof( logLevels ) )
@@ -807,32 +811,48 @@ void setupFn ( uint8_t logLevelIdx, uint32_t baudrate, uint32_t i2cClockSpeedInH
   }
   llIdx = logLevelIdx;                          // this variable is reset only with this function not with FW-dwnl
 
-  // configure ENABLE pin and interupt pin
-  pinOutput( ENABLE_PIN );
-  pinInput( INTERRUPT_PIN );
+  // configure GPIO pins
+#ifdef TMF8806_GPIO0_GP
+  /* Set TMF8806_GPIO0_GP to VDD for 1.8 V to 3.3 V I/O supply */
+  pinOutput( TMF8806_GPIO0_GP );
+  setPinHigh( TMF8806_GPIO0_GP );
+#endif
+#ifdef TMF8806_GPIO1_GP
+  /* Set TMF8806_GPIO1_GP to GND if not used */
+  pinOutput( TMF8806_GPIO1_GP );
+  setPinLow( TMF8806_GPIO1_GP );
+#endif
+#ifdef TMF8806_ENABLE_GP
+  pinOutput( TMF8806_ENABLE_GP );
   enablePinLow( &tmf8806 );
+#endif
+#ifdef TMF8806_INT_GP
+  pinInput( TMF8806_INT_GP );
+#endif
 
   // start serial and i2c
   inputOpen( baudrate );
-  i2cOpen( &tmf8806, i2cClockSpeedInHz );
+  i2cOpen( I2C_ID0, i2cClockSpeedInHz );
 
   resetAppState( );     // reset application local variables 
   tmf8806Initialise( &tmf8806, logLevels[ llIdx ] );     // reset driver
+#ifdef TMF8806_INT_GP
   setInterruptHandler( interruptHandler );
+#endif
 
   tmf8806Disable( &tmf8806 );                        // this resets the I2C address in the device
   delayInMicroseconds(CAP_DISCHARGE_TIME_MS * 1000); // wait for a proper discharge of the cap
   printHelp();
 }
 
-// Arduino main loop function, is executed cyclic
+// Pico main loop function, is executed cyclic
 int8_t loopFn ( )
 {
   int8_t res = APP_SUCCESS_OK;
   uint8_t intStatus = 0;
   int8_t exit = serialInput();                                                            // handle any keystrokes from UART
 
-#if ( defined( USE_INTERRUPT_TO_TRIGGER_READ ) && (USE_INTERRUPT_TO_TRIGGER_READ != 0) )
+#ifdef TMF8806_INT_GP
   if ( irqTriggered )
 #else
   if ( stateTmf8806 == TMF8806_STATE_MEASURE || stateTmf8806 == TMF8806_STATE_FACTORY_CALIB )
@@ -897,7 +917,7 @@ int8_t loopFn ( )
   return !exit;    // 1 == loop again, 0 == exit
 }
 
-// Arduino has no terminate function but PC has.
+// Pico has no terminate function but PC has.
 void terminateFn ( )
 {
   tmf8806Disable( &tmf8806 );
@@ -907,3 +927,12 @@ void terminateFn ( )
   inputClose( );
 }
 
+
+int main(void) {
+  stdio_init_all();
+  setupFn(3, 0, I2C_CLK_SPEED_HZ); // log level index 3 == INFO level
+  while (1) {
+    loopFn();
+    sleep_ms(1000);
+  }
+}

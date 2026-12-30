@@ -1,5 +1,5 @@
 /*****************************************************************************
-* Copyright (c) [2024] ams-OSRAM AG                                          *
+* Copyright (c) [2027] ams-OSRAM AG                                          *
 * All rights are reserved.                                                   *
 *                                                                            *
 * FOR FULL LICENSE TEXT SEE LICENSE.TXT                                      *
@@ -9,20 +9,19 @@
 #ifndef TMF8806_SHIM_H
 #define TMF8806_SHIM_H
 
-/** @file This is the shim for the arduino uno. 
+/** @file This is the shim for the raspberry pico. 
  * Any define, macro and/or function herein must be adapted to match your
  * target platform
  */
 
 // ---------------------------------------------- includes ----------------------------------------
 
-#include <stdint.h>
-#include <string.h>
-#include <stdlib.h>
-#include <unistd.h>
+#include <stdio.h>					//printf()
+#include <hardware/platform_defs.h>	//SYS_CLK_HZ
+#include <hardware/sync.h>			//disable_interrupts(), enable_interrupts()
+#include <hardware/gpio.h>
+#include <hardware/i2c.h>
 #include "tmf8806_regs.h"
-#include <avr/pgmspace.h>
-#include <Arduino.h>
 
 #if defined( __cplusplus)
 extern "C"
@@ -32,85 +31,106 @@ extern "C"
 
 // ---------------------------------------------- defines -----------------------------------------
 
-#define ARDUINO_MAX_I2C_TRANSFER                  32    /**< Arduino Uno can only handle up to 32 bytes in a single i2c tx/rx */
+/* Pico I2C fastest speed is 100 KHz */
+#define	I2C_CLK_SPEED_HZ			100000
 
-#define ENABLE_PIN                                6     /**< on the arduino uno the enable pin is connected to digital 6 */
-#define INTERRUPT_PIN                             2     /**< interupt to digital 2 */
+#define I2C_ID0						i2c0
+#define I2C_SDA0_GP					4		/* Pin 6 */
+#define I2C_SCL0_GP					5		/* Pin 7 */
+#define I2C_ID1						i2c1
+//#define I2C_SDA1_GP					2		/* Pin 4 */
+//#define I2C_SCL1_GP					3		/* Pin 5 */
+#define I2C_SDA1_GP					6		/* Pin 9 */
+#define I2C_SCL1_GP					7		/* Pin 10 */
 
-#define USE_INTERRUPT_TO_TRIGGER_READ             1     /**< do not define this, or set to 0 to use i2c polling instead of interrupt pin */
+/* Comment following GPIOs when not used */
+#define TMF8806_ENABLE_GP			8		/* Pin 11 - HW activation */
+#define TMF8806_GPIO0_GP			9		/* Pin 12 - If not used, connect GPIO0 to VDD for 1.8 V to 3.3 V I/O supply */
+#define TMF8806_GPIO1_GP			10		/* Pin 14 - Connect GPIO1 to GND if not used */
+//#define TMF8806_INT_GP				11		/* Pin 15 - Measure ready, optionnal (interrupt pin instead of i2c polling) */
 
 
 // ---------------------------------------------- macros ------------------------------------------
 
 
-/** @brief macros to cast a pointer to an address - adapt for your machine-word size
- */ 
-#define PTR_TO_UINT(ptr)                     ( (intptr_t)(ptr) )
+#ifndef	__LOG_H__
+#	define LOG_MSG_SZ				256
 
-/** @brief macros to replace the platform specific printing
- */ 
-#define PRINT_CHAR(c)                         printChar( c )
-#define PRINT_INT(i)                          printInt( i )
-#define PRINT_UINT(i)                         printUint( i )
-#define PRINT_UINT_HEX(i)                     printUintHex( i )
-#define PRINT_STR(str)                        printStr( str )  
-#define PRINT_CONST_STR(str)                  printConstStr( (const char *)str )  
-#define PRINT_LN()                            printLn( )
+#	define logPrint(str)			printf("%s\n", str)
 
-/** Which character to use to seperate the entries in printing */
-#define SEPARATOR                             ','
+extern char logMsg[LOG_MSG_SZ];
+#endif
 
-// for clock correction insert here the number in relation to your host
-#define HOST_TICKS_PER_10_US                  10         /**< number of host ticks every 10 microseconds */
-#define TMF8806_TICKS_PER_10_US               47         /**< number of tmf8806 ticks every 10 mircoseconds (4.7x faster than host) */
+/** @brief macros to cast a pointer to an address - adapt for your machine-word size */ 
+#define PTR_TO_UINT(ptr)			((intptr_t)(ptr))
+
+/** @brief macros to replace the platform specific printing */ 
+#define PRINT_CHAR(c)				printf("%c", c)
+#define PRINT_INT(i)				printf("%d", i)
+#define PRINT_UINT(i)				printf("%u", i)
+#define PRINT_UINT_HEX(i)			printf("%x", i)
+#define PRINT_STR(str)				printf("%s", str)
+#define PRINT_CONST_STR(str)		printf("%s", str)
+#define PRINT_LN()					printf("\n")
+
+/** Which character to use to separate the entries in printing */
+#define SEPARATOR					','
+
+/* For clock correction, insert here the number in relation to your host */
+#define HOST_TICKS_PER_10_US		(SYS_CLK_HZ / 100000)	/* Number of host ticks every 10 microseconds (clk_sys = 125 MHz) */
+#define TMF8806_TICKS_PER_10_US		47						/* Number of tmf8806 ticks every 10 microseconds (fCPU = 4.7 MHz) */
 
 
-// ---------------------------------------------- functions ---------------------------------------
+// ------------------------------------------ generic functions -----------------------------------
 
 /** @brief Function to allow to wait for some time in microseconds
  *  @param[in] wait number of microseconds to wait before this function returns
  */
-void delayInMicroseconds( uint32_t wait );
+extern void delayInMicroseconds(uint32_t wait);
 
 /** @brief Function returns the current sys-tick.
  * \return current system tick (granularity is host specific - see macro HOST_TICKS_PER_10_US) 
  */
-uint32_t getSysTick( );
+extern uint32_t getSysTick(void);
 
 /** @brief Function reads a single byte from the given address. This is only needed on 
  * systems that have special memory access methods for constant segments. Like e.g. Arduino Uno
  *  @param[in] ptr memory to read from
  * \return single byte from the given address 
  */
-uint8_t readProgramMemoryByte( const uint8_t * ptr );
+inline uint8_t readProgramMemoryByte(const uint8_t * ptr) {
+	return *ptr;
+}
+
 
 /** @brief Function sets the enable pin HIGH. Note that the enable pin must be configured
  * for output (with e.g. function pinOutput)
  * @param[in] dptr ... a pointer to a data structure the function needs for setting the enable pin, can
  * be 0-pointer if the function does not need it
  */
-void enablePinHigh( void * dptr );
+extern void enablePinHigh(void * dptr);
 
 /** @brief Function sets the enable pin LOW. Note that the enable pin must be configured
  * for output (with e.g. function pinOutput)
  * @param[in] dptr ... a pointer to a data structure the function needs for setting the enable pin, can
  * be 0-pointer if the function does not need it
  */
-void enablePinLow( void * dptr );
+extern void enablePinLow(void * dptr);
+
+// ---------------------------------- I2C functions ---------------------------------------------
 
 /** @brief Function will open the I2C master and configure for the given speed (if possible),
  * else it will reduce the speed to the available frequency
- * @param[in] dptr ... a pointer to a data structure the function may need, can
- * be 0-pointer if the function does not need it
+ * @param[in] dptr ... I2C_ID0 or I2C_ID1
  * @param[in] i2cClockSpeedInHz ... desired i2c clock speed in hertz
  */
-void i2cOpen( void * dptr, uint32_t i2cClockSpeedInHz );
+extern void i2cOpen(void * dptr, uint i2cClockSpeedInHz);
 
 /** @brief Function closes the i2c master 
  * @param[in] dptr ... a pointer to a data structure the function may need, can
  * be 0-pointer if the function does not need it
  */
-void i2cClose( void * dptr );
+extern void i2cClose(void * dptr);
 
 /** @brief Function to read a 128 bytes == 1/4 of a 256 bin (2bytes) histogram
  * needed as reading register 0x30 will lead to register bank switching
@@ -122,39 +142,7 @@ void i2cClose( void * dptr );
  * @param[in] buffer ... a pointer to a buffer of minimum size of 128 bytes
  * \return 0 when successfully transmitted, else an error code 
  */
-int8_t tmf8806ReadQuadHistogram( void * dptr, uint8_t slaveAddr, uint8_t * buffer );
-
-/** @brief Function outputs a single character. E.g. on a UART.
- *  @param[in] c the character to be printed 
- */
-void printChar( char c );
-
-/** @brief Function outputs a signed integer. E.g. on a UART.
- *  @param[in] i the integer to be printed 
- */
-void printInt( int32_t i );
-
-/** @brief Function outputs an unsigned integer. E.g. on a UART.
- *  @param[in] i the integer to be printed 
- */
-void printUint( uint32_t i );
-
-/** @brief Function outputs an unsigned integer in HEX format. E.g. on a UART.
- *  @param[in] i the integer to be printed 
- */
-void printUintHex( uint32_t i );
-
-/** @brief Function outputs a zero terminated string. E.g. on a UART.
- *  @param[in] str pointer to string to be printed  
- */
-void printStr( char * str );
-
-/** @brief Function outputs a new-line. E.g. on a UART.
- */
-void printLn( void );
-
-
-// ---------------------------------- I2C functions ---------------------------------------------
+extern int8_t tmf8806ReadQuadHistogram(void * dptr, uint8_t slaveAddr, uint8_t * buffer);
 
 /**  Return codes for i2c functions: 
  */
@@ -181,7 +169,7 @@ void printLn( void );
  * @param[in] txData pointer to the buffer to transmit
  * \return 0 when successfully transmitted, else an error code
  */ 
-int8_t i2cTxReg( void * dptr, uint8_t slaveAddr, uint8_t regAddr, uint16_t toTx, const uint8_t * txData );
+extern int8_t i2cTxReg(void * dptr, uint8_t slaveAddr, uint8_t regAddr, uint16_t toTx, const uint8_t * txData);
 
 /** @brief I2C transmit register address and receive function.
  * @param[in] dptr a pointer to a data structure the function needs for receiving, can
@@ -192,7 +180,7 @@ int8_t i2cTxReg( void * dptr, uint8_t slaveAddr, uint8_t regAddr, uint16_t toTx,
  * @param rxData pointer to the buffer to be filled with received bytes
  * \return 0 when successfully received, else an error code
  */ 
-int8_t i2cRxReg( void * dptr, uint8_t slaveAddr, uint8_t regAddr, uint16_t toRx, uint8_t * rxData );
+extern int8_t i2cRxReg(void * dptr, uint8_t slaveAddr, uint8_t regAddr, uint16_t toRx, uint8_t * rxData);
 
 /** @brief I2C transmit and receive function.
  * @param dptr a pointer to a data structure the function needs for transmitting, can
@@ -204,7 +192,7 @@ int8_t i2cRxReg( void * dptr, uint8_t slaveAddr, uint8_t regAddr, uint16_t toRx,
  * @param rxData pointer to the buffer to be filled with received bytes
  * \return 0 when successfully transmitted and received, else an error code
  */ 
-int8_t i2cTxRx( void * dptr, uint8_t slaveAddr, uint16_t toTx, const uint8_t * txData, uint16_t toRx, uint8_t * rxData );
+extern int8_t i2cTxRx(void * dptr, uint8_t slaveAddr, uint16_t toTx, const uint8_t * txData, uint16_t toRx, uint8_t * rxData);
 
 
 /* --------------------- functions used by the application only (not driver) -------------------------------- */
@@ -215,50 +203,64 @@ int8_t i2cTxRx( void * dptr, uint8_t slaveAddr, uint16_t toTx, const uint8_t * t
 /** @brief Function will open the serial input and clear the input pipe
  * @param[in] baudrate serial rate in baud
  */
-void inputOpen( uint32_t baudrate );
+extern void inputOpen(uint32_t baudrate);
 
 /** @brief Function will close the serial input
  */
-void inputClose( );
+extern void inputClose(void);
 
 /** @brief Function reads the next character from standard input.
  * @param[out] c pointee is set to the character read from standard input; must not be a null pointer
  * \return 1 when a character was read and written to the pointee of c, else 0 */
-int8_t inputGetKey( char * c );
-
-/** @brief Function outputs a zero terminated constant string. E.g. on a UART.
- *  @param[in] str pointer to constant string to be printed. On some systems constants can
- * be stored in special memory and require special access for reading.   
- */
-void printConstStr( const char * str );
+extern int8_t inputGetKey(char * c);
 
 /** @brief Function sets the given pin to output.
  *  @param[in] pin to be configured as output pin.   
  */
-void pinOutput( uint8_t pin );
+extern void pinOutput(uint8_t pin);
 
 /** @brief Function sets the given pin to input.
  *  @param[in] pin to be configured as input pin.   
  */
-void pinInput( uint8_t pin );
+extern void pinInput(uint8_t pin);
+
+/** @brief Function sets the given pin to high level.
+ *  @param[in] pin to be used.   
+ */
+extern void setPinHigh(uint8_t pin);
+
+/** @brief Function sets the given pin to low level.
+ *  @param[in] pin to be used.   
+ */
+extern void setPinLow(uint8_t pin);
 
 /** @brief Function registers given function handler as Interrupt Handler function for the
  *  interrupt pin
  *  @param[in] handler pointer to the interrupt service routine   
  */
-void setInterruptHandler( void (* handler)( void ) );
+inline void setInterruptHandler(gpio_irq_callback_t handler) {
+#ifdef TMF8806_INT_GP
+	gpio_set_irq_enabled_with_callback(TMF8806_INT_GP, GPIO_IRQ_EDGE_FALL, true, handler);
+#else
+    (void)handler; // not used here
+#endif
+}
 
 /** @brief Function removes any Interrupt Handler function
  */
-void clrInterruptHandler( void );
+inline void clrInterruptHandler(void) {
+#ifdef TMF8806_INT_GP
+	gpio_set_irq_enabled_with_callback(TMF8806_INT_GP, GPIO_IRQ_EDGE_FALL, false, NULL);
+#endif
+}
 
 /** @brief Function globally disables interrupts
  */
-void disableInterrupts( void );
+#define disableInterrupts() disable_interrupts()
 
 /** @brief Function globally enables interrupts
  */
-void enableInterrupts( void );
+#define enableInterrupts() enable_interrupts()
 
 /** @brief Function to print a single TDC channel histogram in a kind of CSV like format 
  * @param dptr a pointer to a data structure the function needs for transmitting, can
@@ -269,11 +271,10 @@ void enableInterrupts( void );
  * @param scale a scaling factor. Each raw 16-bit value needs to be shifted by this amount to the left
  * This function is directly called by the driver to dump a histogram to the UART
  */
-void tmf8806ScaleAndPrintHistogram( void * dptr, uint8_t histType, uint8_t id, uint8_t * data, uint8_t scale );
+extern void tmf8806ScaleAndPrintHistogram(void * dptr, uint8_t histType, uint8_t id, uint8_t * data, uint8_t scale);
 
 #if defined( __cplusplus)
 }
 #endif
 
 #endif  // TMF8806_SHIM_H
-
