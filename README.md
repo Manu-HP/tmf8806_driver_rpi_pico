@@ -1,39 +1,39 @@
-# TMF8806 (Time-of-flight) Arduino Uno driver  
+# TMF8806 (Time-of-flight) Raspberry Pico driver
 
-This is a simple universal driver to show the capabilies of the time-of-flight device TMF8806. 
+This is a simple universal driver to show the capabilities of the time-of-flight device TMF8806.
 
 ## Requirements  
 
-- an Arduino Uno R3 board 
-- an ams TMF8806 Arduino Shield Board [TMF8806_EVM_EB_SHIELD](https://ams-osram.com/search?q=tmf8806)
+- a Raspberry Pico board
+- an ams TMF8806 Shield Board [TMF8806_EVM_EB_SHIELD](https://ams-osram.com/search?q=tmf8806)
 - a USB B cable
-- the [Arduino IDE](https://www.arduino.cc/en/software) to compile and download the Arduino Uno example application
+- the [Raspberry Pico IDE](https://datasheets.raspberrypi.org/pico/getting-started-with-pico.pdf) to compile and download the Raspberry Pico example application
 
 
 ## Files  
 
-The arduino project in the folder: **tmf8806_app** is a very simple single character command line interpreter listening/printing on UART
+The project in the folder: **tmf8806_app** is a very simple single character command line interpreter listening/printing on USB UART
 It contains the following files:
 
-- **tmf8806_app.ino** - the arduino specific wrapper for the application
+- **tmf8806_app_ino.cpp** - the pico main application
 - **tmf8806_app.h** and **tmf8806_app.cpp** - the TMF8806 command line application
 - **tmf8806.h** and **tmf8806.cpp** - the TMF8806 driver 
-- **tmf8806_shim.h** and **tmf8806_shim.cpp** - a shim to abstract the arduino specific I2C, UART and GPIO functions
+- **tmf8806_shim.h** and **tmf8806_shim.cpp** - a shim to abstract the pico specific I2C, USB UART and GPIO functions
 - **tmf8806_image.h** and **tmf8806_image.c** - the TMF8806 firmware that is downloaded by the driver as a c-struct
 
-You can use application interrupt driven. For this you need to set the following define to 1: **USE_INTERRUPT_TO_TRIGGER_READ**
+You can use application interrupt driven. For this you need to set the following define to the used GPIO pin: **TMF8806_INT_GP**
 
 ### Porting to another MCU
 
 To port the driver and application to another platform you need to adapt the following files:
-- **tmf8806_a.ino** - the arduino specific wrapper for the application, replace this with the requirements for your selected platform
-- **tmf8806_shim.h** and **tmf8806_shim.cpp** - a shim to abstract the arduino specific I2C, UART and GPIO functions
+- **tmf8806_app_ino.cpp** - the pico main application, replace this with the requirements for your selected platform
+- **tmf8806_shim.h** and **tmf8806_shim.cpp** - a shim to abstract the pico specific I2C, USB UART and GPIO functions
 
 ## UART and command line interpreter  
 
-The project listens and talks on the UART. Baud rate is 115200, 8-bit, no parity, 1 stop bit.
+The project listens and talks on the USB UART. Baud rate is 115200, 8-bit, no parity, 1 stop bit.
 
-The command line interpreter uses single characters followed by ENTER as input commands. 
+The command line interpreter uses single characters as input commands.
 For interfacing with a zeromq server the command line interpreter also supports complex command strings with binary payload.
 
 UART commands (single character)
@@ -69,19 +69,19 @@ The command line interpreter application mimics a simple host application. It al
 - Configuration 0: Period 33 ms, KiloIterations = 400
 - Configuration 1: single shot mode, KiloIterations = 100
 
-You can modify the configurations (e.g. choose different period or KiloIterations) in the application source file, recompile and download your own configuration application to the Arduino. 
+You can modify the configurations (e.g. choose different period or KiloIterations) in the application source file, recompile and download your own configuration application to the RPi Pico.
 
 ## Examples  
 
 ### Power up device  
 
-Before the device can be used the host must power the device. The arduino uno setup function will pull the enable line to the TMF8806 low. I.e. the TMF8806 will be powered down.
+Before the device can be used the host must power the device. The pico setup function will pull the enable line to the TMF8806 low. I.e. the TMF8806 will be powered down.
 
 Enter the character
 
 - e  
 
-followed by ENTER to enable the device. If necessary the driver will automatically download the the firmware patch file to the TMF8806 RAM. The arduino uno will publish the FW version in the terminal:  
+followed by ENTER to enable the device. If necessary the driver will automatically download the firmware patch file to the TMF8806 RAM. The Pico will publish the FW version in the terminal:
 
 e.g. version 192.4.11.0
 
@@ -106,9 +106,9 @@ You will see measurement result records on the UART for the default configuratio
 Factory calibration must be done for each device. 
 
 The simplest way is to do a live factory calibration. I.e. do the following steps:
-1. Connect your Arduino Uno and tmf8806 to the PC via USB
+1. Connect your Raspberry Pico to the PC via USB
 2. Start a terminal program 
-3. Configure and connect the terminal program to the arduino uno
+3. Configure and connect the terminal program to the Raspberry Pico
 4. Make sure you have a cover glass on top of the TMF8806. This is needed for the crosstalk.
 5. Make sure there is no object in front of the TMF8806 within 40 cm.
 6. Enter the following commands in your terminal console:  
@@ -157,7 +157,7 @@ Send the command "i" to the application to change the sensor I2C address. The ap
 
 # Histogram dumping  
 
-The device can also dump histograms. The order the Arduino Uno driver reports these histograms is exactly the same as the TMF8806 reports them on I2C.  
+The device can also dump histograms. The order the Raspberry Pico driver reports these histograms is exactly the same as the TMF8806 reports them on I2C.
 
 There are five different types of histograms available  
 

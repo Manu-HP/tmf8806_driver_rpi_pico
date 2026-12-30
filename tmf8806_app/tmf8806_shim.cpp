@@ -1,5 +1,5 @@
 /*****************************************************************************
-* Copyright (c) [2027] ams-OSRAM AG                                          *
+* Copyright (c) [2026] ams-OSRAM AG                                          *
 * All rights are reserved.                                                   *
 *                                                                            *
 * FOR FULL LICENSE TEXT SEE LICENSE.TXT                                      *
@@ -10,8 +10,8 @@
 #include "tmf8806.h"
 
 
-/* Timeout for blocking read on USB */
-#define USB_TIMEOUT_US	100
+/* Timeout for blocking read on USB : 1 second */
+#define USB_TIMEOUT_US	1000000
 
 
 static uint8_t			tmf8806Buf[64];

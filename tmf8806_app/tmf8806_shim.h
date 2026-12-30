@@ -1,5 +1,5 @@
 /*****************************************************************************
-* Copyright (c) [2027] ams-OSRAM AG                                          *
+* Copyright (c) [2026] ams-OSRAM AG                                          *
 * All rights are reserved.                                                   *
 *                                                                            *
 * FOR FULL LICENSE TEXT SEE LICENSE.TXT                                      *
